@@ -18,6 +18,23 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def merged_manual():
+    sources = [ROOT / name for name in CONFIG['manual_sources']]
+    def pages(path):
+        info = subprocess.check_output(['pdfinfo', str(path)], text=True)
+        return int(re.search(r'^Pages:\s*(\d+)', info, re.MULTILINE).group(1))
+    with tempfile.TemporaryDirectory(prefix='smartwatch-manual-') as directory:
+        target = Path(directory) / 'manual.pdf'
+        subprocess.run(['pdfunite', *map(str, sources), str(target)], check=True)
+        if pages(target) != sum(pages(path) for path in sources):
+            raise ValueError('Manual page count mismatch')
+        def first_page(path):
+            return subprocess.check_output(['pdftotext', '-f', '1', '-l', '1', str(path), '-'])
+        if first_page(target) != first_page(sources[0]):
+            raise ValueError('Manual supplement mismatch')
+        return target.read_bytes()
+
+
 def payload():
     version = CONFIG['version']
     if CONFIG['tag'] != 'v' + version or not CONFIG['archive'].endswith(version + '.zip'):
@@ -29,7 +46,8 @@ def payload():
             raise ValueError('Version mismatch: ' + name)
     files = {}
     for name in CONFIG['files']:
-        data = (ROOT / name).read_bytes()
+        data = (merged_manual() if CONFIG.get('manual_sources') and name in CONFIG['separate_assets']
+                else (ROOT / name).read_bytes())
         if not name.endswith('.pdf'):
             data = data.replace(b'\r\n', b'\n')
         files[name] = data

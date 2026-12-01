@@ -13,6 +13,6 @@ Die Prüfung baut zweimal, vergleicht alle Paketdateien und führt die Regressio
 
 The check builds twice, compares every payload file and runs regressions against the extracted scripts. `BUILDINFO.json` records the source commit and file hashes; `SHA256SUMS` verifies the completed downloads locally and is not uploaded as an additional release asset.
 
-Veröffentlichen ist ein separater, manueller Schritt nach erfolgreicher Prüfung des endgültigen Commits. Keine bestehenden Tags oder Assets ersetzen. Ein Merge baut oder veröffentlicht kein produktives Deployment.
+Für 5.03 fügt der Paketbau die geprüfte Ergänzung vor das bisherige Handbuch. Dazu wird Poppler (`pdfunite`, `pdfinfo`, `pdftotext`) benötigt. Die Veröffentlichung von v5.03 erfolgt nur nach erfolgreichem Paketbau auf main. Keine bestehenden Tags oder Assets ersetzen. Ein Merge ändert keine produktive Installation.
 
-Publishing is a separate manual step after the final commit passes its checks. Do not replace existing tags or assets. A merge does not publish or deploy a production service.
+For 5.03, the package builder prepends the reviewed supplement to the existing manual. Poppler (`pdfunite`, `pdfinfo`, `pdftotext`) is required. Publication of v5.03 follows successful package verification on main. Do not replace existing tags or assets. A merge does not deploy a production service.

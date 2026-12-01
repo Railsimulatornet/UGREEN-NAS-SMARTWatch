@@ -17,11 +17,14 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Check shell syntax and ShellCheck errors
         shell: bash
@@ -78,5 +81,66 @@ jobs:
       - name: Run isolated regression tests
         run: python3 -m unittest discover -s tests -v
 
+      - name: Provide PDF tools
+        run: |
+          if ! command -v pdfunite || ! command -v pdfinfo || ! command -v pdftotext; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
       - name: Verify complete release packages and packaged-source regressions
-        run: python scripts/build_release.py --check
+        run: |
+          python scripts/build_release.py --check --output "$RUNNER_TEMP/smartwatch-release"
+          cp .github/release-notes-v5.03.md "$RUNNER_TEMP/smartwatch-release/release-notes.md"
+
+      - name: Identify release version change
+        id: release
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -Eeuo pipefail
+          echo "publish=false" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_REPOSITORY" == Railsimulatornet/UGREEN-NAS-SMARTWatch ]]; then
+            [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]]
+            old=$(git show "$BEFORE:release.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+            new=$(python3 -c 'import json; print(json.load(open("release.json"))["version"])')
+            if [[ "$old" != "$new" && "$new" == 5.03 ]]; then
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Store checked release package
+        if: steps.release.outputs.publish == 'true' || github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: smartwatch-release-package
+          path: ${{ runner.temp }}/smartwatch-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: validate
+    if: needs.validate.outputs.publish == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Railsimulatornet/UGREEN-NAS-SMARTWatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smartwatch-release-package
+          path: ${{ runner.temp }}/smartwatch-release
+      - name: Publish only verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          cd "$RUNNER_TEMP/smartwatch-release"
+          sha256sum --check SHA256SUMS
+          tag=v5.03
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag")
+          [[ "$(jq --arg tag "refs/tags/$tag" '[.[] | select(.ref == $tag)] | length' <<< "$refs")" == 0 ]]
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | length')
+          [[ "$existing" == 0 ]]
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title V5.03 --notes-file release-notes.md SmartWatch_5.03.zip UGREEN_SMARTWatch_Manual_DE-EN_v5.03.pdf
+          mkdir verified-download
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir verified-download --pattern SmartWatch_5.03.zip --pattern UGREEN_SMARTWatch_Manual_DE-EN_v5.03.pdf
+          (cd verified-download && sha256sum --check ../SHA256SUMS)
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets

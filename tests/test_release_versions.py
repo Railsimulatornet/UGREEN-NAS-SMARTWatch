@@ -10,8 +10,11 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertTrue(cfg['archive'].endswith(version+'.zip'))
         for name,marker in cfg['version_markers'].items():
             self.assertIn(marker.format(version=version),(ROOT/name).read_text(encoding='utf-8-sig'))
-        for name in cfg['files']:
+        for name in cfg.get('manual_sources', []):
             self.assertTrue((ROOT/name).is_file(),name)
+        for name in cfg['files']:
+            if not (cfg.get('manual_sources') and name in cfg['separate_assets']):
+                self.assertTrue((ROOT/name).is_file(),name)
             if name.endswith('.sh'):
                 text=(ROOT/name).read_text(encoding='utf-8')
                 self.assertEqual(re.search(r'^SCRIPT_VERSION="([^"]+)"',text,re.M).group(1),version)
